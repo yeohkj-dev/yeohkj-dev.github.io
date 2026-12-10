@@ -19,6 +19,7 @@
     --pink: #ff8fab;
     --pink-dark: #e86b8c;
     --mint: #5cc8a6;
+    --blue: #6f8ff0;
     --red: #ef6f6f;
     --shadow: 0 6px 18px rgba(232, 107, 140, 0.12);
     --radius: 18px;
@@ -65,6 +66,14 @@
   .summary b { font-size: 16px; word-break: break-all; }
   .exp { color: var(--red); }
   .inc { color: var(--mint); }
+  .sav { color: var(--blue); }
+  .savings-card { background: linear-gradient(135deg, #eef2ff, #fff); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
+  .savings-card .pig { font-size: 30px; }
+  .savings-card .mid { flex: 1; min-width: 0; }
+  .savings-card small { display: block; color: var(--muted); font-size: 12px; }
+  .savings-card b.big { font-size: 19px; color: var(--blue); }
+  .savings-card .right { text-align: right; font-size: 12px; color: var(--muted); }
+  .savings-card .right b { display: block; font-size: 15px; }
 
   main { padding: 12px 16px 0; }
   .view { display: none; }
@@ -244,6 +253,7 @@
         <div class="seg" id="statSeg">
           <button data-type="expense" class="on">Expenses</button>
           <button data-type="income">Income</button>
+          <button data-type="saving">Saving</button>
         </div>
         <div id="statsBody"></div>
       </div>
@@ -273,6 +283,7 @@
         <div class="seg" id="catSeg">
           <button data-type="expense" class="on">Expenses</button>
           <button data-type="income">Income</button>
+          <button data-type="saving">Saving</button>
         </div>
         <div id="catList"></div>
         <button class="btn ghost" id="addCat">Add category</button>
@@ -311,6 +322,7 @@
   <div class="seg" id="typeSeg">
     <button type="button" data-type="expense" class="on">Expense</button>
     <button type="button" data-type="income">Income</button>
+    <button type="button" data-type="saving">Saving</button>
   </div>
   <div class="amount-box">
     <span id="curSym"></span>
@@ -356,10 +368,17 @@ const DEFAULT_CATS = [
   ['income', '🧧', 'Gift'], ['income', '💰', 'Other'],
 ].map(([type, emoji, name], i) => ({ id: 'c' + i, type, emoji, name }));
 // Each type's "Other" catches records from removed categories, so it can't be removed itself.
-const FALLBACK_CAT = { expense: 'c15', income: 'c20' };
+const FALLBACK_CAT = { expense: 'c15', income: 'c20', saving: 'c26' };
+const TYPE_LABEL = { expense: 'expenses', income: 'income', saving: 'savings' };
 const CATS_V2 = [
   { id: 'c21', type: 'expense', emoji: '🧺', name: '家用' },
   { id: 'c22', type: 'expense', emoji: '🧸', name: 'Kid' },
+];
+const CATS_V3 = [
+  { id: 'c23', type: 'saving', emoji: '🐷', name: 'Savings account' },
+  { id: 'c24', type: 'saving', emoji: '🏦', name: 'Fixed deposit' },
+  { id: 'c25', type: 'saving', emoji: '🎯', name: 'Goal' },
+  { id: 'c26', type: 'saving', emoji: '💰', name: 'Other' },
 ];
 const ICONS = [
   '🍜', '🍔', '🍕', '🍱', '🍣', '🍰', '🍎', '☕', '🧋', '🍺', '🛒', '🧺',
@@ -388,6 +407,10 @@ function load() {
       if (!d.categories.some(x => x.type === c.type && x.name.toLowerCase() === c.name.toLowerCase())) insertCategory(d.categories, c);
     });
     d.catVersion = 2;
+  }
+  if (d.catVersion < 3) {
+    CATS_V3.forEach(c => { if (!d.categories.some(x => x.id === c.id)) d.categories.push({ ...c }); });
+    d.catVersion = 3;
   }
   d.deleted = d.deleted || {};
   d.tx.forEach(t => { t.updated = t.updated || t.created || 0; });
@@ -432,6 +455,7 @@ let curView = 'records';
 const yearMode = () => curView === 'stats' && period === 'year';
 const periodKey = () => yearMode() ? String(viewMonth.getFullYear()) : monthKey(viewMonth);
 const periodTx = () => db.tx.filter(t => t.date.startsWith(periodKey()));
+const TYPE_CLASS = { expense: 'exp', income: 'inc', saving: 'sav' };
 const sumOf = (list, type) => list.reduce((s, t) => s + (t.type === type ? t.cents : 0), 0);
 let editing = null; // id of tx being edited
 let formType = 'expense';
@@ -448,9 +472,10 @@ function render() {
     : viewMonth.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
   const txs = periodTx();
   const exp = txs.filter(t => t.type === 'expense').reduce((s, t) => s + t.cents, 0);
-  const inc = txs.filter(t => t.type === 'income').reduce((s, t) => s + t.cents, 0);
+  const inc = txs.filter(t => t.type === 'income').reduce((s, t) => s + t.cents, 0)
+    - txs.filter(t => t.type === 'saving').reduce((s, t) => s + t.cents, 0); // balance left after saving
   $('#sumExp').textContent = money(exp);
-  $('#sumInc').textContent = money(inc);
+  $('#sumInc').textContent = money(sumOf(txs, 'income'));
   $('#sumBal').textContent = (inc - exp < 0 ? '-' : '') + money(Math.abs(inc - exp));
   $('#sumBal').className = inc - exp < 0 ? 'exp' : '';
   renderRecords(monthTx());
@@ -471,6 +496,25 @@ function renderCatList() {
   }).join('');
 }
 
+// Savings = money put aside (Saving records) + leftover balance (income - expenses - saved).
+// Together that is income - expenses, counted up to the end of the period being viewed.
+function savingsUpTo(endKey) {
+  const list = db.tx.filter(t => t.date.slice(0, endKey.length) <= endKey);
+  const put = sumOf(list, 'saving');
+  return { put, left: sumOf(list, 'income') - sumOf(list, 'expense') - put };
+}
+function savingsCard() {
+  const txs = periodTx();
+  const put = sumOf(txs, 'saving'), left = sumOf(txs, 'income') - sumOf(txs, 'expense') - put;
+  const tot = savingsUpTo(periodKey());
+  const word = yearMode() ? 'This year' : 'This month';
+  return `<div class="savings-card"><span class="pig">🐷</span>
+    <div class="mid"><small>Total savings</small><b class="big">${signed(tot.put + tot.left)}</b>
+      <small>Put aside ${money(tot.put)} · Leftover ${signed(tot.left)}</small></div>
+    <div class="right">${word}<b class="${put + left < 0 ? 'exp' : 'sav'}">${signed(put + left)}</b>${money(put)} + ${signed(left)}</div>
+  </div>`;
+}
+
 function recordsCatSummary(txs) {
   const list = txs.filter(t => t.type === recType);
   const total = list.reduce((s, t) => s + t.cents, 0);
@@ -483,16 +527,17 @@ function recordsCatSummary(txs) {
       <div class="mini-seg" id="recSeg">
         <button data-type="expense" class="${recType === 'expense' ? 'on' : ''}">Expenses</button>
         <button data-type="income" class="${recType === 'income' ? 'on' : ''}">Income</button>
+        <button data-type="saving" class="${recType === 'saving' ? 'on' : ''}">Saving</button>
       </div></div>
     ${rows.length ? shown.map(([id, v]) => {
       const c = catById(id), pct = v / total * 100, i = rows.findIndex(r => r[0] === id);
       return `<button class="rc-row ${recFilter === id ? 'on' : ''}" data-cat="${id}">
         <span class="emoji">${esc(c.emoji)}</span>
         <span class="mid">
-          <span class="top"><span><b>${esc(c.name)}</b> · ${counts[id]}× · ${pct.toFixed(0)}%</span><b class="${recType === 'income' ? 'inc' : 'exp'}">${money(v)}</b></span>
+          <span class="top"><span><b>${esc(c.name)}</b> · ${counts[id]}× · ${pct.toFixed(0)}%</span><b class="${TYPE_CLASS[recType]}">${money(v)}</b></span>
           <span class="bar" style="display:block"><i style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></i></span>
         </span></button>`;
-    }).join('') : `<p class="hint" style="margin:6px 0">No ${recType === 'expense' ? 'expenses' : 'income'} this month.</p>`}
+    }).join('') : `<p class="hint" style="margin:6px 0">No ${TYPE_LABEL[recType]} this month.</p>`}
     ${rows.length > 4 ? `<button class="rc-more" id="recMore">${recShowAll ? 'Show less' : `Show all ${rows.length} categories`}</button>` : ''}
   </div>`;
 }
@@ -500,17 +545,17 @@ function recordsCatSummary(txs) {
 function renderRecords(txs) {
   const el = $('#view-records');
   if (!txs.length) {
-    el.innerHTML = `<div class="empty"><div>🐻</div>No records this month.<br>Tap <b>+</b> to add your first one!</div>`;
+    el.innerHTML = (db.tx.length ? savingsCard() : '') + `<div class="empty"><div>🐻</div>No records this month.<br>Tap <b>+</b> to add your first one!</div>`;
     return;
   }
   if (recFilter && !txs.some(t => t.cat === recFilter)) recFilter = null;
-  const summary = recordsCatSummary(txs);
+  const summary = savingsCard() + recordsCatSummary(txs);
   const chip = recFilter ? `<button class="filter-chip" id="recClear"><span>Showing only ${esc(catById(recFilter).emoji)} ${esc(catById(recFilter).name)}</span><span>✕ Show all</span></button>` : '';
   const byDay = {};
   txs.filter(t => !recFilter || t.cat === recFilter).forEach(t => (byDay[t.date] ||= []).push(t));
   el.innerHTML = summary + chip + Object.keys(byDay).sort().reverse().map(day => {
     const list = byDay[day].sort((a, b) => b.created - a.created);
-    const net = list.reduce((s, t) => s + (t.type === 'income' ? t.cents : -t.cents), 0);
+    const net = list.reduce((s, t) => s + (t.type === 'income' ? t.cents : -t.cents), 0); // saving leaves spendable money
     const label = new Date(day + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
     return `<div class="day">
       <div class="day-head"><span>${label}</span><span>${net < 0 ? '-' : '+'}${money(Math.abs(net))}</span></div>
@@ -519,7 +564,7 @@ function renderRecords(txs) {
         return `<button class="tx" data-id="${t.id}">
           <span class="emoji">${esc(c.emoji)}</span>
           <span class="info"><b>${esc(c.name)}</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span>
-          <span class="amt ${t.type === 'income' ? 'inc' : 'exp'}">${t.type === 'income' ? '+' : '-'}${money(t.cents)}</span>
+          <span class="amt ${TYPE_CLASS[t.type] || 'exp'}">${t.type === 'income' ? '+' : t.type === 'saving' ? '🐷 ' : '-'}${money(t.cents)}</span>
         </button>`;
       }).join('')}
     </div>`;
@@ -540,7 +585,7 @@ const signed = c => (c < 0 ? '-' : '') + money(Math.abs(c));
 
 function renderDashboard(txs) {
   const y = viewMonth.getFullYear();
-  const exp = sumOf(txs, 'expense'), inc = sumOf(txs, 'income'), bal = inc - exp;
+  const exp = sumOf(txs, 'expense'), inc = sumOf(txs, 'income'), put = sumOf(txs, 'saving'), bal = inc - exp - put;
   // previous period
   const prev = new Date(viewMonth); prev.setMonth(prev.getMonth() - (period === 'year' ? 12 : 1));
   const prevKey = period === 'year' ? String(prev.getFullYear()) : monthKey(prev);
@@ -557,14 +602,16 @@ function renderDashboard(txs) {
     units = monthKey(viewMonth) === monthKey(now) ? now.getDate() : days; unitName = 'day';
   }
   if (y > now.getFullYear() || (period === 'month' && viewMonth > now)) units = period === 'year' ? 12 : new Date(y, viewMonth.getMonth() + 1, 0).getDate();
-  const rate = inc ? Math.round(bal / inc * 100) : null;
+  const rate = inc ? Math.round((bal + put) / inc * 100) : null;
   $('#ovTitle').textContent = period === 'year' ? `📅 ${y} overview` : `📅 ${viewMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
   $('#overview').innerHTML = `<div class="kpis">
     <div class="kpi"><small>Expenses</small><b class="exp">${money(exp)}</b>${deltaHtml(exp, pExp, prevLabel)}</div>
     <div class="kpi inc-good"><small>Income</small><b class="inc">${money(inc)}</b>${deltaHtml(inc, pInc, prevLabel)}</div>
-    <div class="kpi"><small>Balance</small><b class="${bal < 0 ? 'exp' : ''}">${signed(bal)}</b><span class="delta">${rate === null ? 'No income yet' : `Saved ${rate}% of income`}</span></div>
+    <div class="kpi"><small>Put aside (Saving)</small><b class="sav">${money(put)}</b><span class="delta">${txs.filter(t => t.type === 'saving').length} saving record(s)</span></div>
+    <div class="kpi"><small>Balance left</small><b class="${bal < 0 ? 'exp' : ''}">${signed(bal)}</b><span class="delta">${rate === null ? 'No income yet' : `Saved ${rate}% of income in total`}</span></div>
     <div class="kpi"><small>Average spend / ${unitName}</small><b>${money(Math.round(exp / units))}</b><span class="delta">${txs.length} record${txs.length === 1 ? '' : 's'}</span></div>
   </div>`;
+  $('#overview').insertAdjacentHTML('afterbegin', savingsCard());
   renderTrend();
   renderStats(txs);
 }
@@ -581,25 +628,26 @@ function renderTrend() {
   }
   const data = cols.map(d => {
     const list = db.tx.filter(t => t.date.startsWith(monthKey(d)));
-    return { d, exp: sumOf(list, 'expense'), inc: sumOf(list, 'income') };
+    return { d, exp: sumOf(list, 'expense'), inc: sumOf(list, 'income'), sav: sumOf(list, 'saving') };
   });
-  const max = Math.max(...data.map(x => Math.max(x.exp, x.inc)));
+  const max = Math.max(...data.map(x => Math.max(x.exp, x.inc, x.sav)));
   if (!max) { $('#trend').innerHTML = '<div class="empty" style="padding:24px"><div>📈</div>No records in this period yet.</div>'; return; }
-  const W = 320, H = 150, top = 14, base = 128, slot = W / cols.length, bw = Math.min(14, slot / 2 - 3);
+  const W = 320, H = 150, top = 14, base = 128, slot = W / cols.length, bw = Math.min(12, slot / 3 - 2);
   const h = v => v / max * (base - top);
   const cur = monthKey(viewMonth);
   const bars = data.map((x, i) => {
     const cx = slot * i + slot / 2, hi = period === 'month' && monthKey(x.d) === cur;
     const lbl = x.d.toLocaleDateString(undefined, { month: 'short' });
     return `<g opacity="${period === 'month' && !hi ? .55 : 1}">
-      <rect x="${cx - bw - 1}" y="${base - h(x.inc)}" width="${bw}" height="${h(x.inc)}" rx="3" fill="var(--mint)"><title>${lbl} income ${money(x.inc)}</title></rect>
-      <rect x="${cx + 1}" y="${base - h(x.exp)}" width="${bw}" height="${h(x.exp)}" rx="3" fill="var(--pink)"><title>${lbl} expenses ${money(x.exp)}</title></rect>
+      <rect x="${cx - bw * 1.5 - 1}" y="${base - h(x.inc)}" width="${bw}" height="${h(x.inc)}" rx="3" fill="var(--mint)"><title>${lbl} income ${money(x.inc)}</title></rect>
+      <rect x="${cx - bw / 2}" y="${base - h(x.exp)}" width="${bw}" height="${h(x.exp)}" rx="3" fill="var(--pink)"><title>${lbl} expenses ${money(x.exp)}</title></rect>
+      <rect x="${cx + bw / 2 + 1}" y="${base - h(x.sav)}" width="${bw}" height="${h(x.sav)}" rx="3" fill="var(--blue)"><title>${lbl} saving ${money(x.sav)}</title></rect>
       <text x="${cx}" y="${H - 6}" text-anchor="middle" ${hi ? 'style="fill:var(--ink);font-weight:700"' : ''}>${esc(period === 'year' ? lbl.slice(0, 3) : lbl)}</text></g>`;
   }).join('');
   const best = data.reduce((a, b) => (b.exp > a.exp ? b : a));
   $('#trend').innerHTML = `<div class="trend"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and expenses by month">
       <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--line)"/>${bars}</svg></div>
-    <div class="legend"><span><i style="background:var(--mint)"></i>Income</span><span><i style="background:var(--pink)"></i>Expenses</span></div>
+    <div class="legend"><span><i style="background:var(--mint)"></i>Income</span><span><i style="background:var(--pink)"></i>Expenses</span><span><i style="background:var(--blue)"></i>Saving</span></div>
     ${best.exp ? `<p class="hint" style="text-align:center">Highest spending: <b>${best.d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b> · ${money(best.exp)}</p>` : ''}`;
 }
 
@@ -608,7 +656,7 @@ function renderStats(txs) {
   const total = list.reduce((s, t) => s + t.cents, 0);
   const el = $('#statsBody');
   if (!total) {
-    el.innerHTML = `<div class="empty"><div>📊</div>No ${statType === 'expense' ? 'expenses' : 'income'} this ${yearMode() ? 'year' : 'month'}.</div>`;
+    el.innerHTML = `<div class="empty"><div>📊</div>No ${TYPE_LABEL[statType]} this ${yearMode() ? 'year' : 'month'}.</div>`;
     return;
   }
   const sums = {}, counts = {};
@@ -814,7 +862,7 @@ const csvCell = v => /[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '"
 function buildCsv(txs) {
   const rows = [...txs].sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created).map(t => {
     const c = catById(t.cat);
-    return [t.date, t.type === 'income' ? 'Income' : 'Expense', c.name, (t.cents / 100).toFixed(2), db.currency, t.note || ''];
+    return [t.date, { income: 'Income', saving: 'Saving' }[t.type] || 'Expense', c.name, (t.cents / 100).toFixed(2), db.currency, t.note || ''];
   });
   return '﻿' + [CSV_HEADER, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
 }
@@ -871,7 +919,7 @@ $('#importFile').addEventListener('change', async e => {
     const date = (r[col('date')] || '').trim();
     const cents = parseAmount(r[col('amount')]);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !cents) { skipped++; return; }
-    const type = /income/i.test(r[col('type')] || '') ? 'income' : 'expense';
+    const type = /income/i.test(r[col('type')] || '') ? 'income' : /saving/i.test(r[col('type')] || '') ? 'saving' : 'expense';
     const catName = (r[col('category')] || 'Other').trim() || 'Other';
     const note = (r[col('note')] || '').trim();
     const key = [date, type, cents, catName, note].join('|');
@@ -918,7 +966,8 @@ function mergeDb(local, remote) {
   const categories = local.categories.map(c => cats.find(x => x.id === c.id)).filter(Boolean);
   cats.filter(c => !categories.includes(c)).forEach(c => insertCategory(categories, c));
   const tx = mergeList(local.tx, remote.tx || [], deleted);
-  tx.forEach(t => { if (!categories.some(c => c.id === t.cat)) t.cat = FALLBACK_CAT[t.type]; });
+  CATS_V3.forEach(c => { if (!categories.some(x => x.id === c.id) && !deleted[c.id]) categories.push({ ...c }); });
+  tx.forEach(t => { if (!categories.some(c => c.id === t.cat)) t.cat = FALLBACK_CAT[t.type] || FALLBACK_CAT.expense; });
   const remoteCurrency = (remote.currencyUpdated || 0) > (local.currencyUpdated || 0);
   return {
     ...local, categories, tx, deleted,
