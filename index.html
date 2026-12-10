@@ -304,6 +304,13 @@
         <button class="btn danger" id="clearAll">Delete all records</button>
         <p class="hint">Your data is stored on this phone, and in your own Google Drive only if you connect it. Export a CSV now and then as a backup; importing a Pocket Penny CSV adds its records back.</p>
       </div>
+      <div class="card">
+        <h2>ℹ️ About</h2>
+        <div class="row"><span>App version</span><b id="appVersion"></b></div>
+        <div class="row"><span>Running as</span><b id="runMode"></b></div>
+        <button class="btn ghost" id="checkUpdate">Check for updates</button>
+        <p class="hint">New features arrive automatically from the website. If you don't see them, tap Check for updates.</p>
+      </div>
     </section>
   </main>
 </div>
@@ -1160,10 +1167,44 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+// ---------- About: version and update check ----------
+// Bump APP_VERSION (1.3 -> 1.4 ...) and CACHE in sw.js on every release.
+const APP_VERSION = '1.3', APP_DATE = '10 Dec 2026';
+const newerVersion = (a, b) => { // is version a newer than b?
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+if (document.referrer.startsWith('android-app://')) sessionStorage.setItem('pp.apk', '1');
+function runMode() {
+  if (sessionStorage.getItem('pp.apk')) return '📱 Android app (APK)';
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) return '📲 Installed from webpage';
+  return '🌐 Web browser';
+}
+$('#appVersion').textContent = `${APP_VERSION} · ${APP_DATE}`;
+$('#runMode').textContent = runMode();
+$('#checkUpdate').addEventListener('click', async () => {
+  const btn = $('#checkUpdate');
+  if (!('serviceWorker' in navigator) || !navigator.onLine) { toast(navigator.onLine ? 'Updates are not available here' : 'You are offline — connect to check'); return; }
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    const res = await fetch('index.html?v=' + Date.now(), { cache: 'no-store' });
+    const live = ((await res.text()).match(/APP_VERSION = '([\d.]+)'/) || [])[1];
+    if (live && newerVersion(live, APP_VERSION)) {
+      toast(`Updating to version ${live}…`);
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+      setTimeout(() => location.reload(), 4000);
+    } else toast('You have the latest version ✨');
+  } catch (e) { toast('Could not check — try again later'); }
+  btn.disabled = false; btn.textContent = 'Check for updates';
+});
+
 // ---------- Install as an app (webpage installer) ----------
 let installEvt = null;
 const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
-  || document.referrer.startsWith('android-app://');
+  || document.referrer.startsWith('android-app://') || !!sessionStorage.getItem('pp.apk');
 function renderInstall() {
   const card = $('#installCard');
   card.hidden = isInstalled();
