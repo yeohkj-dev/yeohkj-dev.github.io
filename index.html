@@ -207,6 +207,11 @@
     </section>
 
     <section class="view" id="view-settings">
+      <div class="card" id="installCard" hidden>
+        <h2>📲 Install as an app</h2>
+        <button class="btn" id="installBtn" hidden>Install app</button>
+        <p class="hint" id="installHint"></p>
+      </div>
       <div class="card">
         <h2>📤 Export to CSV</h2>
         <button class="btn" id="exportMonth">Export this month</button>
@@ -931,6 +936,33 @@ if (sync.connected) syncNow();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+// ---------- Install as an app (webpage installer) ----------
+let installEvt = null;
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+  || document.referrer.startsWith('android-app://');
+function renderInstall() {
+  const card = $('#installCard');
+  card.hidden = isInstalled();
+  if (card.hidden) return;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('#installBtn').hidden = !installEvt;
+  $('#installHint').innerHTML = installEvt
+    ? 'Adds Pocket Penny to your home screen. It opens full-screen from its own icon and works offline.'
+    : ios
+      ? 'In Safari, tap the Share button, then <b>Add to Home Screen</b>.'
+      : 'In Chrome, open the ⋮ menu and choose <b>Install app</b> or <b>Add to Home screen</b>.';
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; renderInstall(); });
+addEventListener('appinstalled', () => { installEvt = null; renderInstall(); toast('Installed! Open Pocket Penny from your home screen.'); });
+$('#installBtn').addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null;
+  renderInstall();
+});
+renderInstall();
 </script>
 </body>
 </html>
