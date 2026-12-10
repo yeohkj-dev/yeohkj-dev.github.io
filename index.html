@@ -72,6 +72,22 @@
 
   .day { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 12px; overflow: hidden; }
   .day-head { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .rc-card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin-bottom: 12px; }
+  .rc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .rc-head h2 { font-size: 15px; margin: 0; }
+  .mini-seg { display: flex; background: #ffeef3; border-radius: 10px; padding: 3px; }
+  .mini-seg button { border: 0; background: none; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .mini-seg button.on { background: #fff; color: var(--pink-dark); }
+  .rc-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 0; background: none; border: 0; text-align: left; color: inherit; }
+  .rc-row + .rc-row { border-top: 1px solid var(--line); }
+  .rc-row.on { background: #fff7fa; border-radius: 10px; }
+  .rc-row .emoji { font-size: 18px; width: 26px; text-align: center; }
+  .rc-row .mid { flex: 1; min-width: 0; }
+  .rc-row .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+  .rc-row .top span { color: var(--muted); }
+  .rc-row .top span b { color: var(--ink); font-weight: 600; }
+  .rc-more { display: block; width: 100%; border: 0; background: none; color: var(--pink-dark); font-weight: 600; font-size: 13px; padding: 8px 0 2px; }
+  .filter-chip { display: flex; align-items: center; justify-content: space-between; background: #ffeef3; color: var(--pink-dark); border: 0; width: 100%; border-radius: 12px; padding: 9px 14px; margin-bottom: 12px; font-weight: 600; font-size: 13px; }
   .tx { display: flex; align-items: center; gap: 12px; padding: 10px 14px; width: 100%; background: none; border: 0; text-align: left; }
   .tx + .tx { border-top: 1px solid var(--line); }
   .tx .emoji { width: 38px; height: 38px; border-radius: 12px; background: #ffeef3; display: grid; place-items: center; font-size: 20px; flex: none; }
@@ -93,6 +109,20 @@
   .donut-wrap { display: grid; place-items: center; position: relative; margin: 4px 0 14px; }
   .donut-wrap .center { position: absolute; text-align: center; }
   .donut-wrap .center small { color: var(--muted); display: block; font-size: 12px; }
+  .period-seg { background: #fff; box-shadow: var(--shadow); }
+  .period-seg button.on { background: var(--pink); color: #fff; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { background: #fff7fa; border-radius: 14px; padding: 10px 12px; }
+  .kpi small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .kpi b { font-size: 16px; word-break: break-all; }
+  .kpi .delta { display: block; font-size: 11px; margin-top: 3px; color: var(--muted); }
+  .kpi .delta.up { color: var(--red); } .kpi .delta.down { color: var(--mint); }
+  .kpi.inc-good .delta.up { color: var(--mint); } .kpi.inc-good .delta.down { color: var(--red); }
+  .trend svg { width: 100%; height: auto; display: block; }
+  .trend text { font-size: 10px; fill: var(--muted); }
+  .legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .bar-row .sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .bar-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
   .bar-row + .bar-row { border-top: 1px solid var(--line); }
   .bar-row .emoji { font-size: 20px; width: 28px; text-align: center; }
@@ -197,7 +227,20 @@
     <section class="view active" id="view-records"></section>
 
     <section class="view" id="view-stats">
+      <div class="seg period-seg" id="periodSeg">
+        <button data-period="month" class="on">Monthly</button>
+        <button data-period="year">Yearly</button>
+      </div>
       <div class="card">
+        <h2 id="ovTitle">Overview</h2>
+        <div id="overview"></div>
+      </div>
+      <div class="card">
+        <h2 id="trendTitle">Trend</h2>
+        <div id="trend"></div>
+      </div>
+      <div class="card">
+        <h2>🏷️ By category</h2>
         <div class="seg" id="statSeg">
           <button data-type="expense" class="on">Expenses</button>
           <button data-type="income">Income</button>
@@ -258,7 +301,7 @@
 
 <nav class="tabs">
   <button data-view="records" class="on"><span>📒</span>Records</button>
-  <button data-view="stats"><span>📊</span>Stats</button>
+  <button data-view="stats"><span>📊</span>Dashboard</button>
   <button data-view="settings"><span>⚙️</span>Settings</button>
 </nav>
 
@@ -381,6 +424,15 @@ function toast(msg) {
 // ---------- state ----------
 let viewMonth = new Date(); viewMonth.setDate(1);
 let statType = 'expense';
+let period = 'month';
+let recType = 'expense';   // records page category summary
+let recFilter = null;      // category id to show only, or null
+let recShowAll = false;   // dashboard: 'month' | 'year'
+let curView = 'records';
+const yearMode = () => curView === 'stats' && period === 'year';
+const periodKey = () => yearMode() ? String(viewMonth.getFullYear()) : monthKey(viewMonth);
+const periodTx = () => db.tx.filter(t => t.date.startsWith(periodKey()));
+const sumOf = (list, type) => list.reduce((s, t) => s + (t.type === type ? t.cents : 0), 0);
 let editing = null; // id of tx being edited
 let formType = 'expense';
 let formCat = null;
@@ -392,16 +444,17 @@ const monthTx = () => db.tx.filter(t => t.date.startsWith(monthKey(viewMonth)));
 
 // ---------- render ----------
 function render() {
-  $('#monthLabel').textContent = viewMonth.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-  const txs = monthTx();
+  $('#monthLabel').textContent = yearMode() ? String(viewMonth.getFullYear())
+    : viewMonth.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  const txs = periodTx();
   const exp = txs.filter(t => t.type === 'expense').reduce((s, t) => s + t.cents, 0);
   const inc = txs.filter(t => t.type === 'income').reduce((s, t) => s + t.cents, 0);
   $('#sumExp').textContent = money(exp);
   $('#sumInc').textContent = money(inc);
   $('#sumBal').textContent = (inc - exp < 0 ? '-' : '') + money(Math.abs(inc - exp));
   $('#sumBal').className = inc - exp < 0 ? 'exp' : '';
-  renderRecords(txs);
-  renderStats(txs);
+  renderRecords(monthTx());
+  renderDashboard(txs);
   $('#currency').value = db.currency;
   renderCatList();
 }
@@ -418,15 +471,44 @@ function renderCatList() {
   }).join('');
 }
 
+function recordsCatSummary(txs) {
+  const list = txs.filter(t => t.type === recType);
+  const total = list.reduce((s, t) => s + t.cents, 0);
+  const sums = {}, counts = {};
+  list.forEach(t => { sums[t.cat] = (sums[t.cat] || 0) + t.cents; counts[t.cat] = (counts[t.cat] || 0) + 1; });
+  const rows = Object.entries(sums).sort((a, b) => b[1] - a[1]);
+  const shown = recShowAll ? rows : rows.slice(0, 4);
+  return `<div class="rc-card">
+    <div class="rc-head"><h2>🏷️ By category</h2>
+      <div class="mini-seg" id="recSeg">
+        <button data-type="expense" class="${recType === 'expense' ? 'on' : ''}">Expenses</button>
+        <button data-type="income" class="${recType === 'income' ? 'on' : ''}">Income</button>
+      </div></div>
+    ${rows.length ? shown.map(([id, v]) => {
+      const c = catById(id), pct = v / total * 100, i = rows.findIndex(r => r[0] === id);
+      return `<button class="rc-row ${recFilter === id ? 'on' : ''}" data-cat="${id}">
+        <span class="emoji">${esc(c.emoji)}</span>
+        <span class="mid">
+          <span class="top"><span><b>${esc(c.name)}</b> · ${counts[id]}× · ${pct.toFixed(0)}%</span><b class="${recType === 'income' ? 'inc' : 'exp'}">${money(v)}</b></span>
+          <span class="bar" style="display:block"><i style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></i></span>
+        </span></button>`;
+    }).join('') : `<p class="hint" style="margin:6px 0">No ${recType === 'expense' ? 'expenses' : 'income'} this month.</p>`}
+    ${rows.length > 4 ? `<button class="rc-more" id="recMore">${recShowAll ? 'Show less' : `Show all ${rows.length} categories`}</button>` : ''}
+  </div>`;
+}
+
 function renderRecords(txs) {
   const el = $('#view-records');
   if (!txs.length) {
     el.innerHTML = `<div class="empty"><div>🐻</div>No records this month.<br>Tap <b>+</b> to add your first one!</div>`;
     return;
   }
+  if (recFilter && !txs.some(t => t.cat === recFilter)) recFilter = null;
+  const summary = recordsCatSummary(txs);
+  const chip = recFilter ? `<button class="filter-chip" id="recClear"><span>Showing only ${esc(catById(recFilter).emoji)} ${esc(catById(recFilter).name)}</span><span>✕ Show all</span></button>` : '';
   const byDay = {};
-  txs.forEach(t => (byDay[t.date] ||= []).push(t));
-  el.innerHTML = Object.keys(byDay).sort().reverse().map(day => {
+  txs.filter(t => !recFilter || t.cat === recFilter).forEach(t => (byDay[t.date] ||= []).push(t));
+  el.innerHTML = summary + chip + Object.keys(byDay).sort().reverse().map(day => {
     const list = byDay[day].sort((a, b) => b.created - a.created);
     const net = list.reduce((s, t) => s + (t.type === 'income' ? t.cents : -t.cents), 0);
     const label = new Date(day + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -444,16 +526,93 @@ function renderRecords(txs) {
   }).join('');
 }
 
+function pctChange(now, before) {
+  if (!before) return null;
+  return (now - before) / before * 100;
+}
+function deltaHtml(now, before, label) {
+  const d = pctChange(now, before);
+  if (d === null) return `<span class="delta">No data ${label}</span>`;
+  if (Math.abs(d) < 0.05) return `<span class="delta">Same as ${label}</span>`;
+  return `<span class="delta ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}% vs ${label}</span>`;
+}
+const signed = c => (c < 0 ? '-' : '') + money(Math.abs(c));
+
+function renderDashboard(txs) {
+  const y = viewMonth.getFullYear();
+  const exp = sumOf(txs, 'expense'), inc = sumOf(txs, 'income'), bal = inc - exp;
+  // previous period
+  const prev = new Date(viewMonth); prev.setMonth(prev.getMonth() - (period === 'year' ? 12 : 1));
+  const prevKey = period === 'year' ? String(prev.getFullYear()) : monthKey(prev);
+  const prevTx = db.tx.filter(t => t.date.startsWith(prevKey));
+  const pExp = sumOf(prevTx, 'expense'), pInc = sumOf(prevTx, 'income');
+  const prevLabel = period === 'year' ? 'last year' : 'last month';
+  // average spend per day (month) or per month (year), counting only elapsed time for the current period
+  const now = new Date();
+  let units, unitName;
+  if (period === 'year') {
+    units = y === now.getFullYear() ? now.getMonth() + 1 : 12; unitName = 'month';
+  } else {
+    const days = new Date(y, viewMonth.getMonth() + 1, 0).getDate();
+    units = monthKey(viewMonth) === monthKey(now) ? now.getDate() : days; unitName = 'day';
+  }
+  if (y > now.getFullYear() || (period === 'month' && viewMonth > now)) units = period === 'year' ? 12 : new Date(y, viewMonth.getMonth() + 1, 0).getDate();
+  const rate = inc ? Math.round(bal / inc * 100) : null;
+  $('#ovTitle').textContent = period === 'year' ? `📅 ${y} overview` : `📅 ${viewMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
+  $('#overview').innerHTML = `<div class="kpis">
+    <div class="kpi"><small>Expenses</small><b class="exp">${money(exp)}</b>${deltaHtml(exp, pExp, prevLabel)}</div>
+    <div class="kpi inc-good"><small>Income</small><b class="inc">${money(inc)}</b>${deltaHtml(inc, pInc, prevLabel)}</div>
+    <div class="kpi"><small>Balance</small><b class="${bal < 0 ? 'exp' : ''}">${signed(bal)}</b><span class="delta">${rate === null ? 'No income yet' : `Saved ${rate}% of income`}</span></div>
+    <div class="kpi"><small>Average spend / ${unitName}</small><b>${money(Math.round(exp / units))}</b><span class="delta">${txs.length} record${txs.length === 1 ? '' : 's'}</span></div>
+  </div>`;
+  renderTrend();
+  renderStats(txs);
+}
+
+function renderTrend() {
+  // yearly: 12 months of the year; monthly: last 6 months ending at the viewed month
+  const cols = [];
+  if (period === 'year') {
+    for (let m = 0; m < 12; m++) cols.push(new Date(viewMonth.getFullYear(), m, 1));
+    $('#trendTitle').textContent = `📈 ${viewMonth.getFullYear()} month by month`;
+  } else {
+    for (let i = 5; i >= 0; i--) cols.push(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - i, 1));
+    $('#trendTitle').textContent = '📈 Last 6 months';
+  }
+  const data = cols.map(d => {
+    const list = db.tx.filter(t => t.date.startsWith(monthKey(d)));
+    return { d, exp: sumOf(list, 'expense'), inc: sumOf(list, 'income') };
+  });
+  const max = Math.max(...data.map(x => Math.max(x.exp, x.inc)));
+  if (!max) { $('#trend').innerHTML = '<div class="empty" style="padding:24px"><div>📈</div>No records in this period yet.</div>'; return; }
+  const W = 320, H = 150, top = 14, base = 128, slot = W / cols.length, bw = Math.min(14, slot / 2 - 3);
+  const h = v => v / max * (base - top);
+  const cur = monthKey(viewMonth);
+  const bars = data.map((x, i) => {
+    const cx = slot * i + slot / 2, hi = period === 'month' && monthKey(x.d) === cur;
+    const lbl = x.d.toLocaleDateString(undefined, { month: 'short' });
+    return `<g opacity="${period === 'month' && !hi ? .55 : 1}">
+      <rect x="${cx - bw - 1}" y="${base - h(x.inc)}" width="${bw}" height="${h(x.inc)}" rx="3" fill="var(--mint)"><title>${lbl} income ${money(x.inc)}</title></rect>
+      <rect x="${cx + 1}" y="${base - h(x.exp)}" width="${bw}" height="${h(x.exp)}" rx="3" fill="var(--pink)"><title>${lbl} expenses ${money(x.exp)}</title></rect>
+      <text x="${cx}" y="${H - 6}" text-anchor="middle" ${hi ? 'style="fill:var(--ink);font-weight:700"' : ''}>${esc(period === 'year' ? lbl.slice(0, 3) : lbl)}</text></g>`;
+  }).join('');
+  const best = data.reduce((a, b) => (b.exp > a.exp ? b : a));
+  $('#trend').innerHTML = `<div class="trend"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and expenses by month">
+      <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--line)"/>${bars}</svg></div>
+    <div class="legend"><span><i style="background:var(--mint)"></i>Income</span><span><i style="background:var(--pink)"></i>Expenses</span></div>
+    ${best.exp ? `<p class="hint" style="text-align:center">Highest spending: <b>${best.d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b> · ${money(best.exp)}</p>` : ''}`;
+}
+
 function renderStats(txs) {
   const list = txs.filter(t => t.type === statType);
   const total = list.reduce((s, t) => s + t.cents, 0);
   const el = $('#statsBody');
   if (!total) {
-    el.innerHTML = `<div class="empty"><div>📊</div>No ${statType === 'expense' ? 'expenses' : 'income'} this month.</div>`;
+    el.innerHTML = `<div class="empty"><div>📊</div>No ${statType === 'expense' ? 'expenses' : 'income'} this ${yearMode() ? 'year' : 'month'}.</div>`;
     return;
   }
-  const sums = {};
-  list.forEach(t => sums[t.cat] = (sums[t.cat] || 0) + t.cents);
+  const sums = {}, counts = {};
+  list.forEach(t => { sums[t.cat] = (sums[t.cat] || 0) + t.cents; counts[t.cat] = (counts[t.cat] || 0) + 1; });
   const rows = Object.entries(sums).sort((a, b) => b[1] - a[1]);
   // donut
   const R = 70, C = 2 * Math.PI * R;
@@ -477,6 +636,7 @@ function renderStats(txs) {
         <div class="mid">
           <div class="top"><span>${esc(c.name)} · ${pct.toFixed(1)}%</span><b>${money(v)}</b></div>
           <div class="bar"><i style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></i></div>
+          <div class="sub">${counts[id]} record${counts[id] === 1 ? '' : 's'}${yearMode() ? ` · about ${money(Math.round(v / 12))} a month` : ''}</div>
         </div>
       </div>`;
     }).join('')}`;
@@ -545,6 +705,12 @@ $('#cats').addEventListener('click', e => { const b = e.target.closest('.cat'); 
 $('#fab').addEventListener('click', () => openSheet());
 $('#sheetBg').addEventListener('click', closeSheet);
 $('#view-records').addEventListener('click', e => {
+  const seg = e.target.closest('#recSeg button');
+  if (seg) { recType = seg.dataset.type; recShowAll = false; recFilter = null; renderRecords(monthTx()); return; }
+  if (e.target.closest('#recMore')) { recShowAll = !recShowAll; renderRecords(monthTx()); return; }
+  if (e.target.closest('#recClear')) { recFilter = null; renderRecords(monthTx()); return; }
+  const row = e.target.closest('.rc-row');
+  if (row) { recFilter = recFilter === row.dataset.cat ? null : row.dataset.cat; renderRecords(monthTx()); return; }
   const b = e.target.closest('.tx');
   if (b) openSheet(db.tx.find(t => t.id === b.dataset.id));
 });
@@ -555,15 +721,23 @@ document.querySelector('nav.tabs').addEventListener('click', e => {
   document.querySelectorAll('nav.tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
   $('#fab').hidden = b.dataset.view === 'settings';
+  curView = b.dataset.view;
+  render();
   window.scrollTo(0, 0);
 });
-$('#prevMonth').addEventListener('click', () => { viewMonth.setMonth(viewMonth.getMonth() - 1); render(); });
-$('#nextMonth').addEventListener('click', () => { viewMonth.setMonth(viewMonth.getMonth() + 1); render(); });
+$('#prevMonth').addEventListener('click', () => { recFilter = null; viewMonth.setMonth(viewMonth.getMonth() - (yearMode() ? 12 : 1)); render(); });
+$('#nextMonth').addEventListener('click', () => { recFilter = null; viewMonth.setMonth(viewMonth.getMonth() + (yearMode() ? 12 : 1)); render(); });
+$('#periodSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  period = b.dataset.period;
+  document.querySelectorAll('#periodSeg button').forEach(x => x.classList.toggle('on', x === b));
+  render();
+});
 $('#statSeg').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   statType = b.dataset.type;
   document.querySelectorAll('#statSeg button').forEach(x => x.classList.toggle('on', x === b));
-  renderStats(monthTx());
+  renderStats(periodTx());
 });
 
 // ---------- settings ----------
