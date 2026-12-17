@@ -612,7 +612,9 @@ function recordsCatSummary(txs) {
   </div>`;
 }
 
-const copyButton = () => copyMonths().length ? '<button class="copy-open" id="copyOpen">📋 Copy fixed expenses from a previous month</button>' : '';
+// Always shown: with no earlier month to copy from, it offers to copy this month forward instead.
+const copyButton = () => `<button class="copy-open" id="copyOpen">📋 ${copyMonths().length || !monthTx().length
+  ? 'Copy fixed expenses from a previous month' : 'Copy fixed expenses to next month'}</button>`;
 
 function renderRecords(txs) {
   const el = $('#view-records');
@@ -835,7 +837,13 @@ $('#sheetBg').addEventListener('click', closeSheet);
 $('#view-records').addEventListener('click', e => {
   const seg = e.target.closest('#recSeg button');
   if (seg) { recType = seg.dataset.type; recShowAll = false; recFilter = null; renderRecords(monthTx()); return; }
-  if (e.target.closest('#copyOpen')) { openCopySheet(); return; }
+  if (e.target.closest('#copyOpen')) {
+    if (!copyMonths().length) {
+      if (!monthTx().length) { toast('No earlier records to copy yet'); return; }
+      recFilter = null; viewMonth.setMonth(viewMonth.getMonth() + 1); render();
+    }
+    openCopySheet(); return;
+  }
   if (e.target.closest('#recMore')) { recShowAll = !recShowAll; renderRecords(monthTx()); return; }
   if (e.target.closest('#recClear')) { recFilter = null; renderRecords(monthTx()); return; }
   const row = e.target.closest('.rc-row');
@@ -1339,9 +1347,38 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+// ---------- phone back button ----------
+// One history entry per step away from the Records page (category filter, other tab, open form),
+// so Back undoes the latest step and only leaves the app from Records.
+// Entries are added during a tap, because Chrome's Back skips ones added without a tap.
+const sheetOpen = () => !!document.querySelector('.sheet.open');
+const stepsDeep = () => (recFilter ? 1 : 0) + (curView !== 'records' ? 1 : 0) + (sheetOpen() ? 1 : 0);
+let histDepth = (history.state && history.state.depth) || 0, goingBack = false;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+function syncHistory() {
+  if (goingBack) return;
+  const want = stepsDeep();
+  if (want < histDepth) history.go(want - histDepth);
+  else for (let d = histDepth + 1; d <= want; d++) history.pushState({ depth: d }, '');
+  histDepth = want;
+}
+addEventListener('popstate', e => {
+  histDepth = (e.state && e.state.depth) || 0;
+  goingBack = true;
+  while (stepsDeep() > histDepth) {
+    if (sheetOpen()) closeSheet();
+    else if (curView !== 'records') document.querySelector('nav.tabs [data-view=records]').click();
+    else { recFilter = null; renderRecords(monthTx()); }
+  }
+  goingBack = false;
+});
+document.addEventListener('click', syncHistory);
+document.addEventListener('submit', syncHistory);
+syncHistory(); // after a reload the app is back on Records
+
 // ---------- About: version and update check ----------
 // Bump APP_VERSION (1.3 -> 1.4 ...) and CACHE in sw.js on every release.
-const APP_VERSION = '1.5', APP_DATE = '17 Dec 2026';
+const APP_VERSION = '1.6', APP_DATE = '17 Dec 2026';
 const newerVersion = (a, b) => { // is version a newer than b?
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
