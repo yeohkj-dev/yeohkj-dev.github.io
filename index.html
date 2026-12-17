@@ -200,6 +200,18 @@
   .cat-row .chev { color: var(--muted); font-size: 18px; }
   #catList { margin-bottom: 12px; }
   .sheet h2 { font-size: 16px; margin: 0 0 12px; text-align: center; }
+  .copy-open { display: block; width: 100%; border: 1.5px dashed #ffc2d1; background: none; color: var(--pink-dark); font-weight: 600; font-size: 14px; border-radius: 14px; padding: 11px; margin-bottom: 12px; }
+  .copy-from { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font: inherit; margin-bottom: 8px; }
+  .copy-list { max-height: 42vh; overflow-y: auto; margin-bottom: 12px; }
+  .copy-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
+  .copy-row + .copy-row { border-top: 1px solid var(--line); }
+  .copy-row label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .copy-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--pink); flex: none; }
+  .copy-row .emoji { font-size: 20px; }
+  .copy-row .info { min-width: 0; }
+  .copy-row .info b { display: block; font-size: 14px; font-weight: 600; }
+  .copy-row .info small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .copy-row .copy-amt { width: 96px; flex: none; text-align: right; padding: 7px 8px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-weight: 700; color: var(--ink); background: #fff; }
   .sheet-label { font-size: 13px; color: var(--muted); margin: 0 0 6px 4px; }
   .icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; max-height: 232px; overflow-y: auto; background: #fff; border-radius: 16px; padding: 8px; box-shadow: var(--shadow); margin-bottom: 14px; }
   .icon-grid button { border: 2px solid transparent; background: none; border-radius: 12px; font-size: 24px; padding: 6px 0; line-height: 1.2; }
@@ -358,6 +370,15 @@
     <button type="button" class="btn danger" id="catDelete" hidden>Remove</button>
     <button type="submit" class="btn">Save</button>
   </div>
+</form>
+
+<form class="sheet" id="copySheet" autocomplete="off">
+  <div class="grab"></div>
+  <h2 id="copyTitle">Copy to this month</h2>
+  <select class="copy-from" id="copyFrom" aria-label="Copy from month"></select>
+  <p class="sheet-label">Tick what repeats. You can change an amount first.</p>
+  <div class="copy-list" id="copyList"></div>
+  <div class="sheet-actions"><button type="submit" class="btn" id="copyBtn">Copy</button></div>
 </form>
 
 <div class="toast" id="toast"></div>
@@ -549,14 +570,16 @@ function recordsCatSummary(txs) {
   </div>`;
 }
 
+const copyButton = () => copyMonths().length ? '<button class="copy-open" id="copyOpen">📋 Copy fixed expenses from a previous month</button>' : '';
+
 function renderRecords(txs) {
   const el = $('#view-records');
   if (!txs.length) {
-    el.innerHTML = (db.tx.length ? savingsCard() : '') + `<div class="empty"><div>🐻</div>No records this month.<br>Tap <b>+</b> to add your first one!</div>`;
+    el.innerHTML = (db.tx.length ? savingsCard() : '') + copyButton() + `<div class="empty"><div>🐻</div>No records this month.<br>Tap <b>+</b> to add your first one!</div>`;
     return;
   }
   if (recFilter && !txs.some(t => t.cat === recFilter)) recFilter = null;
-  const summary = savingsCard() + recordsCatSummary(txs);
+  const summary = savingsCard() + copyButton() + recordsCatSummary(txs);
   const chip = recFilter ? `<button class="filter-chip" id="recClear"><span>Showing only ${esc(catById(recFilter).emoji)} ${esc(catById(recFilter).name)}</span><span>✕ Show all</span></button>` : '';
   const byDay = {};
   txs.filter(t => !recFilter || t.cat === recFilter).forEach(t => (byDay[t.date] ||= []).push(t));
@@ -727,6 +750,7 @@ function openSheet(tx) {
 function closeSheet() {
   $('#sheet').classList.remove('open');
   $('#catSheet').classList.remove('open');
+  $('#copySheet').classList.remove('open');
   $('#sheetBg').classList.remove('open');
   document.activeElement.blur();
 }
@@ -762,12 +786,73 @@ $('#sheetBg').addEventListener('click', closeSheet);
 $('#view-records').addEventListener('click', e => {
   const seg = e.target.closest('#recSeg button');
   if (seg) { recType = seg.dataset.type; recShowAll = false; recFilter = null; renderRecords(monthTx()); return; }
+  if (e.target.closest('#copyOpen')) { openCopySheet(); return; }
   if (e.target.closest('#recMore')) { recShowAll = !recShowAll; renderRecords(monthTx()); return; }
   if (e.target.closest('#recClear')) { recFilter = null; renderRecords(monthTx()); return; }
   const row = e.target.closest('.rc-row');
   if (row) { recFilter = recFilter === row.dataset.cat ? null : row.dataset.cat; renderRecords(monthTx()); return; }
   const b = e.target.closest('.tx');
   if (b) openSheet(db.tx.find(t => t.id === b.dataset.id));
+});
+
+// ---------- copy fixed records from a previous month ----------
+// Records that were copied carry `fixed: true`, so they come pre-ticked the next time.
+const copyMonths = () => [...new Set(db.tx.map(t => t.date.slice(0, 7)))].filter(k => k < monthKey(viewMonth)).sort().reverse();
+const monthName = key => new Date(key + '-01T00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+const lastDayOf = key => new Date(+key.slice(0, 4), +key.slice(5, 7), 0).getDate();
+// A record moved to a short month (31st -> 28 Feb) remembers its usual day for the next copy.
+const usualDay = t => { const d = +t.date.slice(8); return t.day > d && d === lastDayOf(t.date) ? t.day : d; };
+function openCopySheet() {
+  $('#copyTitle').textContent = 'Copy to ' + monthName(monthKey(viewMonth));
+  $('#copyFrom').innerHTML = copyMonths().map(k => `<option value="${k}">From ${esc(monthName(k))}</option>`).join('');
+  renderCopyList();
+  $('#copySheet').classList.add('open');
+  $('#sheetBg').classList.add('open');
+}
+function renderCopyList() {
+  const here = monthTx(), order = { expense: 0, saving: 1, income: 2 };
+  const already = t => here.some(x => x.type === t.type && x.cat === t.cat && x.note === t.note && (x.cents === t.cents || (x.fixed && t.fixed)));
+  const list = db.tx.filter(t => t.date.startsWith($('#copyFrom').value))
+    .sort((a, b) => !!b.fixed - !!a.fixed || order[a.type] - order[b.type] || a.date.localeCompare(b.date));
+  $('#copyList').innerHTML = list.map(t => {
+    const c = catById(t.cat), done = already(t);
+    const info = [`Day ${+t.date.slice(8)}`, t.type === 'expense' ? '' : t.type === 'income' ? 'Income' : 'Saving', t.note, done ? '✓ already added' : ''].filter(Boolean).join(' · ');
+    return `<div class="copy-row" data-id="${t.id}" data-done="${done ? 1 : ''}">
+      <label><input type="checkbox" ${t.fixed && !done ? 'checked' : ''}>
+        <span class="emoji">${esc(c.emoji)}</span><span class="info"><b>${esc(c.name)}</b><small>${esc(info)}</small></span></label>
+      <input class="copy-amt" inputmode="decimal" aria-label="Amount for ${esc(c.name)}" value="${(t.cents / 100).toFixed(2)}">
+    </div>`;
+  }).join('');
+  updateCopyBtn();
+}
+function updateCopyBtn() {
+  const rows = [...document.querySelectorAll('#copyList .copy-row')].filter(r => r.querySelector('[type=checkbox]').checked);
+  $('#copyBtn').disabled = !rows.length;
+  $('#copyBtn').style.opacity = rows.length ? 1 : .5;
+  $('#copyBtn').textContent = rows.length ? `Copy ${rows.length} record${rows.length === 1 ? '' : 's'}` : 'Tick records to copy';
+}
+$('#copyFrom').addEventListener('change', renderCopyList);
+$('#copyList').addEventListener('change', updateCopyBtn);
+$('#copySheet').addEventListener('submit', e => {
+  e.preventDefault();
+  const now = Date.now(), key = monthKey(viewMonth);
+  const rows = [...document.querySelectorAll('#copyList .copy-row')].map(r => ({
+    src: db.tx.find(t => t.id === r.dataset.id), done: !!r.dataset.done,
+    on: r.querySelector('[type=checkbox]').checked, amt: r.querySelector('.copy-amt') })).filter(r => r.src);
+  const picked = rows.filter(r => r.on);
+  if (!picked.length) return;
+  const bad = picked.find(r => !parseAmount(r.amt.value));
+  if (bad) { toast('Please enter an amount'); bad.amt.focus(); return; }
+  rows.forEach(r => { // remember the choice for next month
+    if (r.done && !r.on) return;
+    if (!!r.src.fixed !== r.on) { r.src.fixed = r.on; r.src.updated = now; }
+  });
+  picked.forEach(({ src, amt }) => db.tx.push({
+    id: uid(), created: now, updated: now, type: src.type, cat: src.cat, note: src.note || '', fixed: true, day: usualDay(src),
+    cents: parseAmount(amt.value), date: `${key}-${pad(Math.min(usualDay(src), lastDayOf(key)))}`,
+  }));
+  save(); closeSheet(); render();
+  toast(`Copied ${picked.length} record${picked.length === 1 ? '' : 's'} ✨`);
 });
 
 // ---------- navigation ----------
@@ -1169,7 +1254,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 // ---------- About: version and update check ----------
 // Bump APP_VERSION (1.3 -> 1.4 ...) and CACHE in sw.js on every release.
-const APP_VERSION = '1.3', APP_DATE = '10 Dec 2026';
+const APP_VERSION = '1.4', APP_DATE = '17 Dec 2026';
 const newerVersion = (a, b) => { // is version a newer than b?
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
