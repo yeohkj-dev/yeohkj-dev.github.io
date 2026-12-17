@@ -186,9 +186,21 @@
   .cat { border: 2px solid transparent; background: #fff; border-radius: 14px; padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; }
   .cat span { font-size: 22px; }
   .cat.on { border-color: var(--pink); background: #ffeef3; }
+  .subs { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px; }
+  .subs button { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 13px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .subs button.on { border-color: var(--pink); background: #ffeef3; color: var(--pink-dark); }
+  .sub-edit { background: #fff; border-radius: 16px; padding: 2px 14px; box-shadow: var(--shadow); margin-bottom: 14px; }
+  .sub-edit div { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+  .sub-edit input { flex: 1; min-width: 0; border: 0; background: none; padding: 10px 0; font: inherit; color: var(--ink); }
+  .sub-edit button { border: 0; background: none; color: var(--pink-dark); font-weight: 600; padding: 10px 4px; }
+  .breakdown { display: block; padding: 2px 0 8px 36px; font-size: 13px; }
+  .breakdown span { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; color: var(--muted); }
+  .breakdown b { color: var(--ink); font-weight: 600; white-space: nowrap; }
+  .bar-row[data-open] { cursor: pointer; }
+  .bar-row .breakdown { padding: 6px 0 0; }
   .fields { background: #fff; border-radius: 16px; padding: 2px 14px; box-shadow: var(--shadow); margin-bottom: 14px; }
   .fields .row input { max-width: none; flex: 1; text-align: right; border: 0; padding: 6px 0; }
-  .sheet-actions { display: flex; gap: 10px; }
+  .sheet-actions { display: flex; gap: 10px; position: sticky; bottom: 0; background: var(--bg); padding: 8px 0; margin-bottom: -8px; }
   .sheet-actions .btn { margin: 0; }
   .sheet-actions .btn.danger { flex: 0 0 96px; }
 
@@ -197,6 +209,7 @@
   .cat-row .emoji { width: 36px; height: 36px; border-radius: 12px; background: #ffeef3; display: grid; place-items: center; font-size: 19px; flex: none; }
   .cat-row .info { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cat-row small { color: var(--muted); white-space: nowrap; }
+  .cat-row .info small { font-weight: 400; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .cat-row .chev { color: var(--muted); font-size: 18px; }
   #catList { margin-bottom: 12px; }
   .sheet h2 { font-size: 16px; margin: 0 0 12px; text-align: center; }
@@ -348,6 +361,7 @@
     <input id="amount" inputmode="decimal" placeholder="0.00" required>
   </div>
   <div class="cats" id="cats"></div>
+  <div class="subs" id="subs" hidden></div>
   <div class="fields">
     <div class="row"><label for="date">Date</label><input type="date" id="date" required></div>
     <div class="row"><label for="note">Note</label><input id="note" maxlength="80" placeholder="Optional"></div>
@@ -364,6 +378,8 @@
   <div class="fields">
     <div class="row"><label for="catName">Name</label><input id="catName" maxlength="14" placeholder="Category name"></div>
   </div>
+  <p class="sheet-label">Sub-categories (optional)</p>
+  <div class="sub-edit" id="subEdit"></div>
   <p class="sheet-label">Choose an icon</p>
   <div class="icon-grid" id="iconGrid"></div>
   <div class="sheet-actions">
@@ -408,6 +424,11 @@ const CATS_V3 = [
   { id: 'c25', type: 'saving', emoji: '🎯', name: 'Goal' },
   { id: 'c26', type: 'saving', emoji: '💰', name: 'Other' },
 ];
+const SUBS_V4 = { // fixed ids, so every phone creates the same ones
+  kid: [['s1', 'School fees'], ['s2', 'Books'], ['s3', 'Toys'], ['s4', 'Clothes']],
+  '家用': [['s5', 'Groceries'], ['s6', 'Cleaning'], ['s7', 'Repairs']],
+  bills: [['s8', 'Electric'], ['s9', 'Water'], ['s10', 'Internet']],
+};
 const ICONS = [
   '🍜', '🍔', '🍕', '🍱', '🍣', '🍰', '🍎', '☕', '🧋', '🍺', '🛒', '🧺',
   '🏠', '🛋️', '🧹', '💡', '💧', '🔥', '📱', '💻', '📺', '🌐', '🚌', '🚗',
@@ -440,6 +461,14 @@ function load() {
     CATS_V3.forEach(c => { if (!d.categories.some(x => x.id === c.id)) d.categories.push({ ...c }); });
     d.catVersion = 3;
   }
+  if (d.catVersion < 4) {
+    // `updated` is left alone so this never beats a category edited on another phone.
+    d.categories.forEach(c => {
+      const seed = c.type === 'expense' && !c.subs && SUBS_V4[c.name.toLowerCase()];
+      if (seed) c.subs = seed.map(([id, name]) => ({ id, name }));
+    });
+    d.catVersion = 4;
+  }
   d.deleted = d.deleted || {};
   d.tx.forEach(t => { t.updated = t.updated || t.created || 0; });
   return d;
@@ -461,6 +490,8 @@ const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDat
 const monthKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const catById = id => db.categories.find(c => c.id === id) || { emoji: '❓', name: 'Unknown', type: 'expense' };
+const subName = t => ((catById(t.cat).subs || []).find(x => x.id === t.sub) || {}).name || '';
+const fullName = t => catById(t.cat).name + (subName(t) ? ' · ' + subName(t) : '');
 const fmtNum = cents => (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = cents => db.currency + fmtNum(cents);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -478,7 +509,10 @@ let statType = 'expense';
 let period = 'month';
 let recType = 'expense';   // records page category summary
 let recFilter = null;      // category id to show only, or null
-let recShowAll = false;   // dashboard: 'month' | 'year'
+let recShowAll = false;
+let formSub = '';          // sub-category picked in the form, '' = none
+let subDraft = [];         // sub-categories being edited in the category sheet
+const statOpen = new Set(); // dashboard categories showing their breakdown   // dashboard: 'month' | 'year'
 let curView = 'records';
 const yearMode = () => curView === 'stats' && period === 'year';
 const periodKey = () => yearMode() ? String(viewMonth.getFullYear()) : monthKey(viewMonth);
@@ -517,7 +551,7 @@ function renderCatList() {
     const used = db.tx.filter(t => t.cat === c.id).length;
     return `<button class="cat-row" data-id="${esc(c.id)}">
       <span class="emoji">${esc(c.emoji)}</span>
-      <span class="info">${esc(c.name)}</span>
+      <span class="info">${esc(c.name)}${(c.subs || []).length ? `<small style="display:block">${esc(c.subs.map(x => x.name).join(', '))}</small>` : ''}</span>
       ${used ? `<small>${used} record${used === 1 ? '' : 's'}</small>` : ''}
       <span class="chev">›</span>
     </button>`;
@@ -543,6 +577,14 @@ function savingsCard() {
   </div>`;
 }
 
+const hasSubs = (list, catId) => list.some(t => t.cat === catId && subName(t));
+function breakdownHtml(list, catId) {
+  const sums = {};
+  list.filter(t => t.cat === catId).forEach(t => { const n = subName(t); sums[n] = (sums[n] || 0) + t.cents; });
+  const total = Object.values(sums).reduce((a, b) => a + b, 0);
+  return `<span class="breakdown">${Object.entries(sums).sort((a, b) => !a[0] - !b[0] || b[1] - a[1]).map(([n, v]) =>
+    `<span>${esc(n || 'No sub-category')} · ${(v / total * 100).toFixed(0)}%<b>${money(v)}</b></span>`).join('')}</span>`;
+}
 function recordsCatSummary(txs) {
   const list = txs.filter(t => t.type === recType);
   const total = list.reduce((s, t) => s + t.cents, 0);
@@ -562,9 +604,9 @@ function recordsCatSummary(txs) {
       return `<button class="rc-row ${recFilter === id ? 'on' : ''}" data-cat="${id}">
         <span class="emoji">${esc(c.emoji)}</span>
         <span class="mid">
-          <span class="top"><span><b>${esc(c.name)}</b> · ${counts[id]}× · ${pct.toFixed(0)}%</span><b class="${TYPE_CLASS[recType]}">${money(v)}</b></span>
+          <span class="top"><span><b>${esc(c.name)}</b>${hasSubs(list, id) ? (recFilter === id ? ' ▲' : ' ▼') : ''} · ${counts[id]}× · ${pct.toFixed(0)}%</span><b class="${TYPE_CLASS[recType]}">${money(v)}</b></span>
           <span class="bar" style="display:block"><i style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></i></span>
-        </span></button>`;
+        </span></button>${recFilter === id && hasSubs(list, id) ? breakdownHtml(list, id) : ''}`;
     }).join('') : `<p class="hint" style="margin:6px 0">No ${TYPE_LABEL[recType]} this month.</p>`}
     ${rows.length > 4 ? `<button class="rc-more" id="recMore">${recShowAll ? 'Show less' : `Show all ${rows.length} categories`}</button>` : ''}
   </div>`;
@@ -593,7 +635,7 @@ function renderRecords(txs) {
         const c = catById(t.cat);
         return `<button class="tx" data-id="${t.id}">
           <span class="emoji">${esc(c.emoji)}</span>
-          <span class="info"><b>${esc(c.name)}</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span>
+          <span class="info"><b>${esc(fullName(t))}</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span>
           <span class="amt ${TYPE_CLASS[t.type] || 'exp'}">${t.type === 'income' ? '+' : t.type === 'saving' ? '🐷 ' : '-'}${money(t.cents)}</span>
         </button>`;
       }).join('')}
@@ -708,13 +750,14 @@ function renderStats(txs) {
       <div class="center"><small>Total</small><b>${money(total)}</b></div>
     </div>
     ${rows.map(([id, v], i) => {
-      const c = catById(id), pct = v / total * 100;
-      return `<div class="bar-row">
+      const c = catById(id), pct = v / total * 100, subs = hasSubs(list, id), open = subs && statOpen.has(id);
+      return `<div class="bar-row" ${subs ? `data-open="${esc(id)}" role="button" tabindex="0" aria-expanded="${open}"` : ''}>
         <span class="emoji">${esc(c.emoji)}</span>
         <div class="mid">
-          <div class="top"><span>${esc(c.name)} · ${pct.toFixed(1)}%</span><b>${money(v)}</b></div>
+          <div class="top"><span>${esc(c.name)}${subs ? (open ? ' ▲' : ' ▼') : ''} · ${pct.toFixed(1)}%</span><b>${money(v)}</b></div>
           <div class="bar"><i style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></i></div>
           <div class="sub">${counts[id]} record${counts[id] === 1 ? '' : 's'}${yearMode() ? ` · about ${money(Math.round(v / 12))} a month` : ''}</div>
+          ${open ? breakdownHtml(list, id) : ''}
         </div>
       </div>`;
     }).join('')}`;
@@ -724,6 +767,9 @@ function renderCats() {
   $('#cats').innerHTML = db.categories.filter(c => c.type === formType).map(c =>
     `<button type="button" class="cat ${c.id === formCat ? 'on' : ''}" data-id="${c.id}"><span>${esc(c.emoji)}</span>${esc(c.name)}</button>`
   ).join('');
+  const subs = (formCat && catById(formCat).subs) || [];
+  $('#subs').hidden = !subs.length;
+  $('#subs').innerHTML = subs.map(x => `<button type="button" class="${x.id === formSub ? 'on' : ''}" data-sub="${esc(x.id)}" aria-pressed="${x.id === formSub}">${esc(x.name)}</button>`).join('');
 }
 
 // ---------- add / edit sheet ----------
@@ -736,6 +782,7 @@ function setFormType(type) {
 function openSheet(tx) {
   editing = tx ? tx.id : null;
   formCat = tx ? tx.cat : null;
+  formSub = tx ? tx.sub || '' : '';
   setFormType(tx ? tx.type : 'expense');
   $('#curSym').textContent = db.currency;
   $('#amount').value = tx ? (tx.cents / 100).toFixed(2) : '';
@@ -764,7 +811,8 @@ $('#sheet').addEventListener('submit', e => {
   const cents = parseAmount($('#amount').value);
   if (!cents) { toast('Please enter an amount'); $('#amount').focus(); return; }
   if (!formCat) { toast('Please pick a category'); return; }
-  const data = { type: formType, cents, cat: formCat, date: $('#date').value || isoDate(new Date()), note: $('#note').value.trim() };
+  const sub = (catById(formCat).subs || []).some(x => x.id === formSub) ? formSub : '';
+  const data = { type: formType, cents, cat: formCat, sub, date: $('#date').value || isoDate(new Date()), note: $('#note').value.trim() };
   if (editing) Object.assign(db.tx.find(t => t.id === editing), data, { updated: Date.now() });
   else db.tx.push({ id: uid(), created: Date.now(), updated: Date.now(), ...data });
   save();
@@ -780,7 +828,8 @@ $('#deleteBtn').addEventListener('click', () => {
   save(); closeSheet(); render(); toast('Deleted');
 });
 $('#typeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFormType(b.dataset.type); });
-$('#cats').addEventListener('click', e => { const b = e.target.closest('.cat'); if (b) { formCat = b.dataset.id; renderCats(); } });
+$('#cats').addEventListener('click', e => { const b = e.target.closest('.cat'); if (b) { if (formCat !== b.dataset.id) formSub = ''; formCat = b.dataset.id; renderCats(); } });
+$('#subs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { formSub = formSub === b.dataset.sub ? '' : b.dataset.sub; renderCats(); } });
 $('#fab').addEventListener('click', () => openSheet());
 $('#sheetBg').addEventListener('click', closeSheet);
 $('#view-records').addEventListener('click', e => {
@@ -811,7 +860,7 @@ function openCopySheet() {
 }
 function renderCopyList() {
   const here = monthTx(), order = { expense: 0, saving: 1, income: 2 };
-  const already = t => here.some(x => x.type === t.type && x.cat === t.cat && x.note === t.note && (x.cents === t.cents || (x.fixed && t.fixed)));
+  const already = t => here.some(x => x.type === t.type && x.cat === t.cat && subName(x) === subName(t) && x.note === t.note && (x.cents === t.cents || (x.fixed && t.fixed)));
   const list = db.tx.filter(t => t.date.startsWith($('#copyFrom').value))
     .sort((a, b) => !!b.fixed - !!a.fixed || order[a.type] - order[b.type] || a.date.localeCompare(b.date));
   $('#copyList').innerHTML = list.map(t => {
@@ -819,7 +868,7 @@ function renderCopyList() {
     const info = [`Day ${+t.date.slice(8)}`, t.type === 'expense' ? '' : t.type === 'income' ? 'Income' : 'Saving', t.note, done ? '✓ already added' : ''].filter(Boolean).join(' · ');
     return `<div class="copy-row" data-id="${t.id}" data-done="${done ? 1 : ''}">
       <label><input type="checkbox" ${t.fixed && !done ? 'checked' : ''}>
-        <span class="emoji">${esc(c.emoji)}</span><span class="info"><b>${esc(c.name)}</b><small>${esc(info)}</small></span></label>
+        <span class="emoji">${esc(c.emoji)}</span><span class="info"><b>${esc(fullName(t))}</b><small>${esc(info)}</small></span></label>
       <input class="copy-amt" inputmode="decimal" aria-label="Amount for ${esc(c.name)}" value="${(t.cents / 100).toFixed(2)}">
     </div>`;
   }).join('');
@@ -848,7 +897,7 @@ $('#copySheet').addEventListener('submit', e => {
     if (!!r.src.fixed !== r.on) { r.src.fixed = r.on; r.src.updated = now; }
   });
   picked.forEach(({ src, amt }) => db.tx.push({
-    id: uid(), created: now, updated: now, type: src.type, cat: src.cat, note: src.note || '', fixed: true, day: usualDay(src),
+    id: uid(), created: now, updated: now, type: src.type, cat: src.cat, sub: src.sub || '', note: src.note || '', fixed: true, day: usualDay(src),
     cents: parseAmount(amt.value), date: `${key}-${pad(Math.min(usualDay(src), lastDayOf(key)))}`,
   }));
   save(); closeSheet(); render();
@@ -873,6 +922,15 @@ $('#periodSeg').addEventListener('click', e => {
   document.querySelectorAll('#periodSeg button').forEach(x => x.classList.toggle('on', x === b));
   render();
 });
+const toggleBreakdown = e => {
+  const row = e.target.closest('.bar-row[data-open]'); if (!row) return;
+  if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
+  const id = row.dataset.open;
+  if (!statOpen.delete(id)) statOpen.add(id);
+  renderStats(periodTx());
+};
+$('#statsBody').addEventListener('click', toggleBreakdown);
+$('#statsBody').addEventListener('keydown', toggleBreakdown);
 $('#statSeg').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   statType = b.dataset.type;
@@ -885,7 +943,25 @@ $('#currency').addEventListener('change', e => { db.currency = e.target.value.tr
 function renderIcons() {
   $('#iconGrid').innerHTML = ICONS.map(i => `<button type="button" class="${i === catIcon ? 'on' : ''}" data-icon="${i}">${i}</button>`).join('');
 }
+function renderSubEdit(focusLast) {
+  $('#subEdit').innerHTML = subDraft.map((x, i) =>
+    `<div><input data-i="${i}" maxlength="20" value="${esc(x.name)}" placeholder="Sub-category name" aria-label="Sub-category name"><button type="button" data-del="${i}" aria-label="Remove ${esc(x.name || 'sub-category')}">✕</button></div>`
+  ).join('') + '<button type="button" id="addSub">+ Add sub-category</button>';
+  if (focusLast) $('#subEdit').querySelector('div:last-of-type input').focus();
+}
+const addSubRow = () => { subDraft.push({ id: uid(), name: '' }); renderSubEdit(true); };
+$('#subEdit').addEventListener('input', e => { subDraft[+e.target.dataset.i].name = e.target.value; });
+$('#subEdit').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); if (e.target.value.trim()) addSubRow(); } });
+$('#subEdit').addEventListener('click', e => {
+  if (e.target.closest('#addSub')) { addSubRow(); return; }
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  const x = subDraft[+b.dataset.del], used = db.tx.filter(t => t.cat === editingCat && t.sub === x.id).length;
+  if (used && !confirm(`Remove “${x.name}”? Its ${used} record${used === 1 ? '' : 's'} will stay in the category without a sub-category.`)) return;
+  subDraft.splice(+b.dataset.del, 1); renderSubEdit();
+});
 function openCatSheet(cat) {
+  subDraft = ((cat && cat.subs) || []).map(x => ({ ...x }));
+  renderSubEdit();
   editingCat = cat ? cat.id : null;
   catIcon = cat ? cat.emoji : '🏷️';
   if (!ICONS.includes(catIcon)) ICONS.unshift(catIcon); // keep icons chosen before the picker existed
@@ -921,8 +997,11 @@ $('#catSheet').addEventListener('submit', e => {
     toast(`You already have “${name}”`);
     return;
   }
-  if (editingCat) Object.assign(db.categories.find(c => c.id === editingCat), { name, emoji: catIcon, updated: Date.now() });
-  else insertCategory(db.categories, { id: uid(), type, emoji: catIcon, name, updated: Date.now() });
+  const subs = subDraft.map(x => ({ id: x.id, name: x.name.trim() })).filter(x => x.name);
+  const names = subs.map(x => x.name.toLowerCase()), twice = names.findIndex((n, i) => names.indexOf(n) !== i);
+  if (twice >= 0) { toast(`“${subs[twice].name}” is listed twice`); return; }
+  if (editingCat) Object.assign(db.categories.find(c => c.id === editingCat), { name, subs, emoji: catIcon, updated: Date.now() });
+  else insertCategory(db.categories, { id: uid(), type, emoji: catIcon, name, subs, updated: Date.now() });
   save(); closeSheet(); render();
   toast(editingCat ? 'Category updated ✨' : `Added “${name}”`);
 });
@@ -948,13 +1027,13 @@ $('#clearAll').addEventListener('click', () => {
 });
 
 // ---------- CSV export ----------
-const CSV_HEADER = ['Date', 'Type', 'Category', 'Amount', 'Currency', 'Note'];
+const CSV_HEADER = ['Date', 'Type', 'Category', 'Sub-category', 'Amount', 'Currency', 'Note'];
 const csvCell = v => /[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
 
 function buildCsv(txs) {
   const rows = [...txs].sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created).map(t => {
     const c = catById(t.cat);
-    return [t.date, { income: 'Income', saving: 'Saving' }[t.type] || 'Expense', c.name, (t.cents / 100).toFixed(2), db.currency, t.note || ''];
+    return [t.date, { income: 'Income', saving: 'Saving' }[t.type] || 'Expense', c.name, subName(t), (t.cents / 100).toFixed(2), db.currency, t.note || ''];
   });
   return '﻿' + [CSV_HEADER, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
 }
@@ -1005,7 +1084,8 @@ $('#importFile').addEventListener('change', async e => {
   const head = (rows.shift() || []).map(h => h.trim().toLowerCase());
   const col = n => head.indexOf(n);
   if (col('date') < 0 || col('amount') < 0) { toast('Not a Pocket Penny CSV (needs Date and Amount columns)'); return; }
-  const seen = new Set(db.tx.map(t => [t.date, t.type, t.cents, catById(t.cat).name, t.note].join('|')));
+  const withSub = col('sub-category') >= 0; // files from before sub-categories don't have the column
+  const seen = new Set(db.tx.map(t => [t.date, t.type, t.cents, catById(t.cat).name, t.note, withSub ? subName(t) : ''].join('|')));
   let added = 0, skipped = 0;
   rows.forEach(r => {
     const date = (r[col('date')] || '').trim();
@@ -1014,11 +1094,14 @@ $('#importFile').addEventListener('change', async e => {
     const type = /income/i.test(r[col('type')] || '') ? 'income' : /saving/i.test(r[col('type')] || '') ? 'saving' : 'expense';
     const catName = (r[col('category')] || 'Other').trim() || 'Other';
     const note = (r[col('note')] || '').trim();
-    const key = [date, type, cents, catName, note].join('|');
+    const subText = withSub ? (r[col('sub-category')] || '').trim() : '';
+    const key = [date, type, cents, catName, note, subText].join('|');
     if (seen.has(key)) { skipped++; return; }
     let cat = db.categories.find(c => c.type === type && c.name.toLowerCase() === catName.toLowerCase());
     if (!cat) { cat = { id: uid(), type, emoji: '🏷️', name: catName, updated: Date.now() }; db.categories.push(cat); }
-    db.tx.push({ id: uid(), created: Date.now() + added, updated: Date.now(), type, cents, cat: cat.id, date, note });
+    let sub = subText && (cat.subs || []).find(x => x.name.toLowerCase() === subText.toLowerCase());
+    if (subText && !sub) { sub = { id: uid(), name: subText }; cat.subs = [...(cat.subs || []), sub]; cat.updated = Date.now(); }
+    db.tx.push({ id: uid(), created: Date.now() + added, updated: Date.now(), type, cents, cat: cat.id, sub: sub ? sub.id : '', date, note });
     seen.add(key); added++;
   });
   save(); render();
@@ -1054,7 +1137,11 @@ function mergeList(a, b, deleted) {
 function mergeDb(local, remote) {
   const deleted = { ...local.deleted };
   Object.entries(remote.deleted || {}).forEach(([id, at]) => { deleted[id] = Math.max(deleted[id] || 0, at); });
-  const cats = mergeList(local.categories, remote.categories || [], deleted);
+  const cats = mergeList(local.categories, remote.categories || [], deleted).map(c => {
+    if (c.subs) return c; // came from a phone on a version without sub-categories: keep the list we know
+    const other = [...local.categories, ...(remote.categories || [])].find(x => x.id === c.id && x.subs);
+    return other ? { ...c, subs: other.subs } : c;
+  });
   const categories = local.categories.map(c => cats.find(x => x.id === c.id)).filter(Boolean);
   cats.filter(c => !categories.includes(c)).forEach(c => insertCategory(categories, c));
   const tx = mergeList(local.tx, remote.tx || [], deleted);
@@ -1254,7 +1341,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 // ---------- About: version and update check ----------
 // Bump APP_VERSION (1.3 -> 1.4 ...) and CACHE in sw.js on every release.
-const APP_VERSION = '1.4', APP_DATE = '17 Dec 2026';
+const APP_VERSION = '1.5', APP_DATE = '17 Dec 2026';
 const newerVersion = (a, b) => { // is version a newer than b?
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);

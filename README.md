@@ -14,7 +14,7 @@ and exports your records to CSV. No account, no ads, data stays on your phone.
 - Works fully offline after the first load
 - Optional Google Drive sync between phones (private app folder in your own Drive)
 
-CSV columns: `Date, Type, Category, Amount, Currency, Note` (UTF-8, opens in Excel and Google Sheets).
+CSV columns: `Date, Type, Category, Sub-category, Amount, Currency, Note` (UTF-8, opens in Excel and Google Sheets).
 
 ## Put it on your phone (free)
 
